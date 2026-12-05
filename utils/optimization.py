@@ -109,7 +109,7 @@ def create_fields(backend, ctx):
     )
 
     for key in ["ep", "depth", "cell"]:
-        backend.add_path(f"replaced_params/{key}", dtype="int16")
+        backend.add_path(f"replaced_params/{key}", chunks=(1), dtype="int16")
     backend.add_path(
         "replaced_params/params", shape=(0, s), chunks=(1, s), dtype="float32"
     )

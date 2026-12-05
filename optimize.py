@@ -43,16 +43,12 @@ if __name__ == "__main__":
         [i for i in range(1, max(4, os.cpu_count() // 4) + 1) if batch_size % i == 0]
     )
 
-    som_path = "./data/soms/small/random_play_sigma_4_uniform_1k_small_max_quant(-0.50,0.44)_4.npz"
+    som_path = "data/soms/hw/weights_som_8x4_seed_1_smooth0.npz"
     som_data = np.load(som_path, allow_pickle=True)
     weights = pt.from_numpy(som_data["weights"]).to(device)
-    means = pt.from_numpy(som_data["input_means"]).to(device)
-    stds = pt.from_numpy(som_data["input_stds"]).to(device)
 
     state_dict = {
-        "som_input_means": means,
-        "som_input_stds": stds,
-        "som_weights": (weights * 16).to(int), # 4 bit signed fixedpoint (offset = 4) -> 4 bit signed int
+        "parametrizations.som_weights.original": (weights.to(float) / 4).round().to(int), # 4 bit signed int
         "chip.Win_scale": pt.full((1,), -2.5),
         "chip.Win_bias": pt.full((1,), 5),
     }
@@ -118,7 +114,7 @@ if __name__ == "__main__":
     logger.add(
         "after_evolution",
         write_replaced_params,
-        trigger=SustainedCondition(lambda ctx: ctx.pop_best_eval > -20, 3000),
+        trigger=SustainedCondition(lambda ctx: True, 3000),
     )
 
     # Start optimization

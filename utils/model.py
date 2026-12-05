@@ -181,8 +181,6 @@ class MyModel(nn.Module):
 
         self.bs = batch_size
 
-        self.register_buffer("som_input_means", pt.empty(self.n_inputs))
-        self.register_buffer("som_input_stds", pt.empty(self.n_inputs))
         self.register_buffer(
             "som_weights", pt.empty((self.reservoir_n_in, self.n_inputs))
         )
@@ -197,22 +195,21 @@ class MyModel(nn.Module):
         self.input_scale = _InputScale()
         self.input_clip = _InputClip()
 
-        self.normalize = _Normalize()
         # ------------------
-        self.ensure_int = FloatToInt(IntegerType(4, signed=True), fmin=-8, fmax=7)
+        self.ensure_int = FloatToInt(IntegerType(6, signed=True), fmin=-8, fmax=7)
         self.som = IntegerVecMatMul(
-            r_dtype=IntegerType(6, signed=True),
-            i_dtype=IntegerType(9, signed=True),
+            r_dtype=IntegerType(8, signed=True),
+            i_dtype=IntegerType(12, signed=True),
             v_lshift=0,
             m_lshift=0,
             r_rshift=0,
             i_rshift=0,
         )
         self.apply_bias = IntegerAdd(
-            IntegerType(6, signed=True), a_lshift=0, b_lshift=0, r_rshift=0
+            IntegerType(8, signed=True), a_lshift=0, b_lshift=0, r_rshift=0
         )
         self.apply_scale = IntegerMul(
-            IntegerType(6, signed=True), a_lshift=0, b_lshift=0, r_rshift=0
+            IntegerType(8, signed=True), a_lshift=0, b_lshift=0, r_rshift=0
         )
         # -------------------
 
@@ -288,9 +285,8 @@ class MyModel(nn.Module):
     def forward(self, x):
         x = self.input_scale(x, self.input_res)
         x = self.input_clip(x)
-        x = self.normalize(x, self.som_input_means, self.som_input_stds)
         # --------------------
-        x = self.ensure_int(x)
+        x = self.ensure_int(x * 4)
         x = self.som(x, self.som_weights.T.unsqueeze(0))
         x = self.apply_bias(x, self.spike_gen_bias.unsqueeze(1))
         x = self.apply_scale(x, self.spike_gen_scale.unsqueeze(1))
