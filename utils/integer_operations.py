@@ -47,7 +47,8 @@ class IntegerType(nn.Module):
         return x.to(int).clip(self.min, self.max)
 
     def ensure_type_round(self, x: pt.Tensor) -> pt.Tensor:
-            return x.round().to(int).clip(self.min, self.max)
+        return x.round().to(int).clip(self.min, self.max)
+
 
 class IntegerAdd(nn.Module):
     # Adds two integer tensors and ensures that the result fits the given dtype
@@ -146,5 +147,38 @@ class IntegerVecMatMul(nn.Module):
         products = self.mul(v.unsqueeze(-1), m)  # a*b, i_dtype enforced by self.mul
         result = pt.zeros_like(products.select(-2, 0))  # b
         for i in range(products.shape[-2]):
-            result = self.add(result, products.select(-2, i)) # i_dtype enforced by self.add
+            result = self.add(
+                result, products.select(-2, i)
+            )  # i_dtype enforced by self.add
         return self.r_dtype.ensure_type(result >> self.r_rshift)
+
+
+class HalfSquaredError(nn.Module):
+    def __init__(
+        self,
+        r_dtype: IntegerType | None = None,
+        sub_dtype: IntegerType | None = None,
+        hsq_dtype: IntegerType | None = None,
+        acc_dtype: IntegerType | None = None,
+    ):
+        super().__init__()
+        self.r_dtype = r_dtype
+        self.sub_dtype = sub_dtype
+        self.hsq_dtype = hsq_dtype
+        self.acc_dtype = acc_dtype
+
+    def forward(self, x: pt.Tensor, y: pt.Tensor, dim=0):
+        x = self.sub_dtype.ensure_type(x - y)
+        x = self.hsq_dtype.ensure_type((x * x + 1) / 2)  # ensure_type rounds down
+
+        if dim < 0:
+            dim += x.ndim
+        if dim < 0 or dim >= x.ndim:
+            raise IndexError(f"dimension out of range (expected 0 <= dim < {x.ndim})")
+
+        acc_shape = list(x.shape)
+        del acc_shape[dim]
+        acc = pt.zeros(acc_shape, dtype=x.dtype, device=x.device)
+        for i in range(x.shape[dim]):
+            acc = self.acc_dtype.ensure_type(acc + x.select(dim, i))
+        return self.r_dtype.ensure_type(acc)

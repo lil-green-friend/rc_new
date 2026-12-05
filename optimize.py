@@ -48,7 +48,7 @@ if __name__ == "__main__":
     weights = pt.from_numpy(som_data["weights"]).to(device)
 
     state_dict = {
-        "parametrizations.som_weights.original": (weights.to(float) / 4).round().to(int), # 4 bit signed int
+        "parametrizations.som_weights.original": weights + 32,  # 6 bit unsigned int
         "chip.Win_scale": pt.full((1,), -2.5),
         "chip.Win_bias": pt.full((1,), 5),
     }

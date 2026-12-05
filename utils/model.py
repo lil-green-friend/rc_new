@@ -15,10 +15,9 @@ from .constraints import (
 )
 from .integer_operations import (
     FloatToInt,
+    HalfSquaredError,
     IntegerAdd,
-    IntegerMul,
     IntegerType,
-    IntegerVecMatMul,
 )
 from .reckon_wrapper import RECKON_Wrapper
 
@@ -188,7 +187,6 @@ class MyModel(nn.Module):
         self.beta = nn.Parameter(pt.empty((self.bs,)))
         self.input_res = nn.Parameter(pt.empty((self.bs, self.n_inputs)))
         self.spike_gen_bias = nn.Parameter(pt.empty(self.bs))
-        self.spike_gen_scale = nn.Parameter(pt.empty(self.bs))
 
         n_fractional_bits = 2
 
@@ -196,20 +194,15 @@ class MyModel(nn.Module):
         self.input_clip = _InputClip()
 
         # ------------------
-        self.ensure_int = FloatToInt(IntegerType(6, signed=True), fmin=-8, fmax=7)
-        self.som = IntegerVecMatMul(
-            r_dtype=IntegerType(8, signed=True),
-            i_dtype=IntegerType(12, signed=True),
-            v_lshift=0,
-            m_lshift=0,
-            r_rshift=0,
-            i_rshift=0,
+        self.ensure_int = FloatToInt(IntegerType(6, signed=False), fmin=-1, fmax=1)
+        self.som = HalfSquaredError(
+            r_dtype=IntegerType(11, signed=False),
+            sub_dtype=IntegerType(7, signed=True),
+            hsq_dtype=IntegerType(11, signed=False),
+            acc_dtype=IntegerType(11, signed=False),
         )
         self.apply_bias = IntegerAdd(
-            IntegerType(8, signed=True), a_lshift=0, b_lshift=0, r_rshift=0
-        )
-        self.apply_scale = IntegerMul(
-            IntegerType(8, signed=True), a_lshift=0, b_lshift=0, r_rshift=0
+            IntegerType(12, signed=True), a_lshift=0, b_lshift=0, r_rshift=0
         )
         # -------------------
 
@@ -241,7 +234,12 @@ class MyModel(nn.Module):
         self.action_sampler = _ActionSampler()
         self.activity_output = _ActivityOutput()
 
-        parametrize.register_parametrization(self, "som_weights", FloatToInt(IntegerType(4, True), fmin=-8, fmax=7), unsafe=True)
+        parametrize.register_parametrization(
+            self,
+            "som_weights",
+            FloatToInt(IntegerType(6, False), fmin=0, fmax=63),
+            unsafe=True,
+        )
 
         parametrize.register_parametrization(
             self, "beta", BoundedConstraint_Linear(1, 20)
@@ -253,13 +251,10 @@ class MyModel(nn.Module):
             self, "spike_gen_bias", BoundedConstraint_Linear(-1, 1)
         )
         parametrize.register_parametrization(
-            self, "spike_gen_bias", FloatToInt(IntegerType(4, True), fmin=-1, fmax=1), unsafe=True
-        )
-        parametrize.register_parametrization(
-            self, "spike_gen_scale", BoundedConstraint_Linear(-1, 1)
-        )
-        parametrize.register_parametrization(
-            self, "spike_gen_scale", FloatToInt(IntegerType(4, True), fmin=-1, fmax=1), unsafe=True
+            self,
+            "spike_gen_bias",
+            FloatToInt(IntegerType(11, False), fmin=-1, fmax=1),
+            unsafe=True,
         )
         parametrize.register_parametrization(
             self.chip, "leak", BoundedConstraint_Linear(0, 32)
@@ -286,12 +281,11 @@ class MyModel(nn.Module):
         x = self.input_scale(x, self.input_res)
         x = self.input_clip(x)
         # --------------------
-        x = self.ensure_int(x * 4)
-        x = self.som(x, self.som_weights.T.unsqueeze(0))
-        x = self.apply_bias(x, self.spike_gen_bias.unsqueeze(1))
-        x = self.apply_scale(x, self.spike_gen_scale.unsqueeze(1))
+        x = self.ensure_int(x)
+        x = self.som(x.unsqueeze(2), self.som_weights.T.unsqueeze(0), dim=1)
+        x = self.apply_bias(self.spike_gen_bias.unsqueeze(1), -x)
         # --------------------
-        x = x.to(float) / 31
+        x = x.to(float) / (self.spike_gen_bias.unsqueeze(1) + 0.000001)
         som_activity = self.spike_gen(x, self.steps_per_frame)
         res_activity = self.chip(som_activity.to(self.chip.net.precision))
         x = self.reservoir_readout(res_activity)
