@@ -194,7 +194,7 @@ class MyModel(nn.Module):
         self.input_clip = _InputClip()
 
         # ------------------
-        self.ensure_int = FloatToInt(IntegerType(6, signed=False), fmin=-1, fmax=1)
+        self.ensure_int = FloatToInt(IntegerType(6, signed=False), fmin=-0.99, fmax=1)
         self.som = HalfSquaredError(
             r_dtype=IntegerType(11, signed=False),
             sub_dtype=IntegerType(7, signed=True),
@@ -280,6 +280,7 @@ class MyModel(nn.Module):
     def forward(self, x):
         x = self.input_scale(x, self.input_res)
         x = self.input_clip(x)
+        x[:, 6:] = (x[:, 6:] + 1) / 2  # for legs: 31 == no contact, 63 == contact
         # --------------------
         x = self.ensure_int(x)
         x = self.som(x.unsqueeze(2), self.som_weights.T.unsqueeze(0), dim=1)
